@@ -8,14 +8,15 @@
 
 **StrikeForce** is not just a game—it's a comprehensive AI training environment disguised as an intense survival shooter! Battle zombies, compete against other players, and most importantly: **train your own AI agent** to master the battlefield.
 
-Whether you're an AI researcher looking for a challenging RL environment, a student learning about neural networks, or just someone who loves competitive games, StrikeForce offers something unique:
+Whether you're an AI researcher looking for a challenging RL/IL environment, a student learning about neural networks, or just someone who loves competitive games, StrikeForce offers something unique:
 
-- 🧠 **Train custom AI agents** using PyTorch and reinforcement learning
-- 🎯 **Multiple game modes**: Solo, Timer, Squad, and Battle Royale
-- 🌐 **Online multiplayer** support with dedicated server
+- 🧠 **Train custom AI agents** using PyTorch/LibTorch, imitation learning, and reinforcement learning
+- 🎯 **Multiple game modes**: Solo, Timer, Squad, Battle Royale, and AI Battle Royale
+- 🌐 **Online multiplayer** support with a dedicated server
 - 💾 **Crowdsourced training** - share and improve AI models collaboratively
-- 🎨 **Visual interface** powered by SFML with real-time rendering
-- 🔄 **Version control** for AI checkpoints via centralized API server
+- 🎨 **Visual interface** powered by SFML 3 with real-time rendering
+- 🔄 **Version control** for AI checkpoints via a centralized API server
+- 🏆 **StrikeForce Competition** - a public multi-agent battle royale for agents built by different teams
 
 ---
 
@@ -25,29 +26,30 @@ Whether you're an AI researcher looking for a challenging RL environment, a stud
 2. [Quick Start](#-quick-start)
 3. [Game Features](#-game-features)
 4. [Creating Custom AI Agents](#-creating-custom-ai-agents)
-5. [Observation Space Design](#-observation-space-design)
+5. [Observation Space Design](#-observation-space-design-common-in-all-bots)
 6. [Training Your Agent](#-training-your-agent)
 7. [Server & Online Play](#-server--online-play)
 8. [API Server for Version Control](#-api-server-for-version-control)
 9. [Custom Map Design](#-custom-map-design)
 10. [Project Structure](#-project-structure)
 11. [Research Context](#-research-context)
-12. [Technical Details](#-technical-details)
-13. [Citation](#-citation)
+12. [StrikeForce Competition](#-strikeforce-competition)
+13. [Technical Details](#-technical-details)
+14. [Citation](#-citation)
 
 ---
 
 ## 🎮 Introduction
 
-**StrikeForce** is a tactical 2D environment designed for research in imitation learning, human-AI interaction, and crowdsourced training. This guide focuses on **how to use and customize the environment** for your own research needs.
+**StrikeForce** is a tactical 2D environment designed for research in imitation learning, multi-agent learning, human-AI interaction, and crowdsourced training. This guide focuses on **how to use and customize the environment** for your own research needs.
 
 ### Key Features
 
 - 🎯 **Fully Customizable**: Modify observations, actions, maps, and agent architectures
 - 🧠 **Research-Ready**: Built for imitation learning and human-in-the-loop experiments
-- 💾 **Resource-Efficient**: Runs on consumer CPUs with <100MB RAM (idle), <3.2GB (training)
+- 💾 **Resource-Efficient**: CPU-only; the full client peaks at about 110 MB resident memory and roughly 11% of one laptop core (reference machine: Intel Core i7-8550U); training memory depends on your agent
 - 🌐 **Crowdsourcing-Ready**: Built-in API server for distributed training
-- 📊 **Reproducible**: Deterministic simulation with seed control
+- 📊 **Reproducible**: Deterministic simulation with seed control and frame-level replay logging
 
 ---
 
@@ -55,19 +57,13 @@ Whether you're an AI researcher looking for a challenging RL environment, a stud
 
 ### Prerequisites
 
+You need a C++17 compiler, `curl`, `7z`, **SFML 3.x**, and **LibTorch** (2.0.0 is the recommended version). Note that SFML 2.x (what `apt install libsfml-dev` gives you on Ubuntu 22.04/24.04) will **not** compile the project.
+
 ```bash
 git clone https://github.com/bistoyek21-ric/StrikeForce.git
-
-# Ubuntu/Debian
-sudo apt-get install curl p7zip-full p7zip-rar g++ libsfml-dev libtorch-dev
-
-# macOS
-brew install curl p7zip sfml libtorch
-
-# Windows: Download curl, 7zip, SFML and LibTorch manually
 ```
 
-More details are available in `INSTALLDEP.md`.
+The step-by-step setup for Linux, macOS, and Windows (via WSL2) — including the environment variables that make the single build command work — is in **[`INSTALLDEP.md`](INSTALLDEP.md)**. Follow it before building.
 
 ### Test Account (Skip Tutorial)
 
@@ -80,14 +76,17 @@ This account has already progressed through early levels and has some items unlo
 
 ### Build & Run
 
+Once your environment variables are set (see `INSTALLDEP.md`), the whole build is one command, run from inside `StrikeForce-client`:
+
 ```bash
 cd StrikeForce-client
-g++ -std=c++17 main.cpp -o StrikeForce \
-    -lsfml-graphics -lsfml-window -lsfml-system \
-    -ltorch -ltorch_cpu -lc10
-
-./StrikeForce
+g++ -std=c++17 main.cpp -o app \
+    -ltorch -ltorch_cpu -ltorch_cuda -lc10 -lc10_cuda \
+    -lsfml-graphics -lsfml-window -lsfml-system && ./app
+# Add -lws2_32 on Windows (native toolchains)
 ```
+
+`-ltorch_cuda` and `-lc10_cuda` are required by the command even on CPU-only machines; `INSTALLDEP.md` explains how to satisfy them with the `cu117` LibTorch build or with stub libraries. Run `./app` from inside `StrikeForce-client`: the game reads `./map`, `./Items`, `./accounts`, and the font `./DejaVuSansMono.ttf` relative to the current directory. The first compile is slow (LibTorch headers are huge).
 
 ### First Steps
 
@@ -104,15 +103,17 @@ g++ -std=c++17 main.cpp -o StrikeForce \
 
 | Mode | Description | Victory Condition |
 |------|-------------|-------------------|
-| **Solo** | Face increasing waves of zombies | Kill 5×level enemies |
-| **Timer** | Survival against the clock | Stay alive + meet kill quota |
+| **Solo** | Face increasing waves of zombies | Kill 5×(level+1) enemies |
+| **Timer** | Survival against the clock | Stay alive + meet kill quota within the time budget |
 | **Squad** | 5v5 team battles with NPCs | Eliminate rival team |
 | **Battle Royale** | Online multiplayer chaos | Last team standing |
 | **AI Battle Royale** | Watch AI agents fight! | Spectate mode |
 
-### Action Space Reference (30 actions)
+### Action Space Reference
 
-#### Movement & Orientation (9 actions)
+The environment accepts commands at the character level. The full human command set is listed below (28 keys, plus a few UI keys such as help and backpack view; the exact set is defined in `gameplay.hpp`). The shipped example plugin (`bot-bc-fap`) uses only a **7-action subset**, `"+xeawsd"`; your plugin may use any subset you like.
+
+#### Movement & Orientation (7 keys)
 ```cpp
 '+' : No-op (do nothing)
 'w' : Move up
@@ -123,13 +124,13 @@ g++ -std=c++17 main.cpp -o StrikeForce \
 'e' : Turn right (rotate clockwise)
 ```
 
-#### Combat Actions (2 actions)
+#### Combat Actions (2 keys)
 ```cpp
 'z' : Punch (melee attack in facing direction)
 'x' : Shoot with selected item (weapon/throwable)
 ```
 
-#### Item Selection - Consumables (4 actions)
+#### Item Selection - Consumables (4 keys)
 ```cpp
 'f' : Select energy_drink    (stamina boost)
 'g' : Select first_aid_box   (HP restoration)
@@ -137,7 +138,7 @@ g++ -std=c++17 main.cpp -o StrikeForce \
 'j' : Select zombie_vaccine  (major HP + effect removal)
 ```
 
-#### Item Selection - Throwables (4 actions)
+#### Item Selection - Throwables (4 keys)
 ```cpp
 'k' : Select gas             (area damage)
 'l' : Select flash_bang      (stun effect)
@@ -145,7 +146,7 @@ g++ -std=c++17 main.cpp -o StrikeForce \
 '\'' : Select stinger        (high single-target damage)
 ```
 
-#### Item Selection - Weapons (8 actions)
+#### Item Selection - Weapons (8 keys)
 ```cpp
 'c' : Select push_dagger
 'v' : Select wing_tactic
@@ -157,7 +158,7 @@ g++ -std=c++17 main.cpp -o StrikeForce \
 '/' : Select AWM
 ```
 
-#### Item Usage & Tactical (3 actions)
+#### Item Usage & Tactical (3 keys)
 ```cpp
 'u' : Use/consume selected item
 '[' : Place block (defensive wall)
@@ -196,6 +197,8 @@ StrikeForce-client/bots/
     └── Custom.hpp      # Game integration
 ```
 
+(Bots that need a separate network definition, such as `bot-bc-fap`, also keep a `Modules.hpp`.)
+
 ### Step 1: Create Your Bot Folder
 
 ```bash
@@ -205,47 +208,59 @@ cp -r bot-0 bot-my-agent  # Start from template
 
 ### Step 2: Implement `Agent.hpp`
 
-**Minimum Required Interface:**
+**Minimum Required Interface** (three methods used by the simulation loop):
 
 ```cpp
 class Agent {
 public:
     // Constructor - initialize your AI
     Agent(bool training = true) { }
-    
+
     // Destructor - save models, cleanup
     ~Agent() { }
-    
+
     // Main decision function
-    // obs: game state observation (vector<float>)
-    // Returns: action index (0-8 for default 9-action space)
+    // obs: observation vector produced by your Custom.hpp encoder
+    // Returns: action index into your plugin's own action string
     int predict(const std::vector<float>& obs) {
         // Your AI logic here
         return action_index;
     }
-    
-    // Update after action
+
+    // Update after the action is applied
     // action: what was done
-    // imitate: was it manual (human) action?
+    // imitate: was it a manual (human) action?
     void update(int action, bool imitate) {
         // Learn from this step
     }
-    
-    // Check if currently training
-    bool in_training() {
-        return is_training;
+
+    // Queried each frame: read human keyboard input (true) or use plugin output (false)
+    bool is_manual() {
+        return false;
     }
 };
 ```
 
-**Default Action Mapping (9 actions):**
+The agent is created in `gameplay::prepare` and destroyed at match teardown. Episode serialization, if you use it, is entirely up to the plugin.
+
+**Example action mappings** (the mapping lives in your `Custom.hpp`; the environment does not enforce it):
+
 ```cpp
-// actions: "+xzqeawsd"
+// bot-bc-fap (7 actions): "+xeawsd"
+0: '+' Do nothing
+1: 'x' Attack with selected weapon
+2: 'e' Turn right
+3: 'a' Move left
+4: 'w' Move up
+5: 's' Move down
+6: 'd' Move right
+
+// 9-action template: "+xzqeawsd"
 0: '+' Do nothing
 1: 'x' Attack with selected weapon
 2: 'z' Punch
-3: 'e' Turn left
-4: 'q' Turn right
+3: 'q' Turn left
+4: 'e' Turn right
 5: 'a' Move left
 6: 'w' Move up
 7: 's' Move down
@@ -260,26 +275,27 @@ public:
 namespace Environment::Field {
     // Initialize agent before game
     void gameplay::prepare(Environment::Character::Human& player) {
-        player.agent = new Agent(true);  // true = training mode
+        action = "+xeawsd";               // your action string
+        player.agent = new Agent(true);   // true = training mode
         player.set_agent_active();
     }
-    
+
     // Get action from agent
     char gameplay::bot(Environment::Character::Human& player) const {
         if (!player.get_active_agent())
             return '+';  // Do nothing
-        
-        // 1. Extract game state
+
+        // 1. Extract game state (see "Observation Space Design" below)
         std::vector<float> obs = extract_observations(player);
-        
+
         // 2. Get agent's decision
-        int action = player.agent->predict(obs);
-        
-        // 3. Return corresponding character
-        return action_chars[action];  // "+xp`1awsd"
+        int a = player.agent->predict(obs);
+
+        // 3. Return the corresponding command character
+        return action[a];
     }
-    
-    // Custom rendering (optional)
+
+    // Custom rendering / per-frame bookkeeping (optional)
     void gameplay::view() const {
         // Additional visual feedback
     }
@@ -300,113 +316,108 @@ Edit `selected_custom.hpp`:
 #include "bots/bot-my-agent/Custom.hpp"
 ```
 
+These two files each contain a single `#include`; pointing them at a different plugin swaps the policy and observation encoder without touching `gameplay.hpp`, `menu.hpp`, `enter.hpp`, or `Character.hpp`.
+
 ### Step 5: Compile & Test
 
 ```bash
 g++ -std=c++17 main.cpp -o app \
     -ltorch -ltorch_cpu -ltorch_cuda -lc10 -lc10_cuda \
     -lsfml-graphics -lsfml-window -lsfml-system && ./app
-# -lws_32 in windows is required
+# add -lws2_32 on Windows
 ```
 
 ---
 
 ## 👁️ Observation Space Design (Common in all bots)
 
-### bot-1's Observation Design
+The environment exposes the full grid state each frame; turning it into an observation tensor is the plugin's job. The shipped example plugin (`bots/bot-bc-fap/Custom.hpp`) builds an **egocentric 31×31 crop** of the current floor centered on the agent, with **32 per-cell feature channels**, giving a **32 × 31 × 31** (30,752-element) observation per frame. Cells outside the map are padded with an empty node (no wrap-around). Feature values above 5.0 are passed through a bounded squashing transform, `10 − 10 / (β(x − 5) + 2)` with β = 1; values at or below 5.0 are unchanged.
 
-Located in `bots/bot-1/Custom.hpp`, the `describe()` function shows one way to encode observations:
+The `describe()` function in `Custom.hpp` encodes **one cell** into 32 channels:
 
 ```cpp
-std::vector<float> describe(const node &cell, 
+std::vector<float> describe(const node &cell,
                            const Environment::Character::Human &player) {
     std::vector<float> res;
-    
-    // 7 features: Object type indicators
-    res.push_back(cell.s[0] || cell.s[1]);  // Character or bullet
-    res.push_back(cell.s[2]);               // Bullet only
-    res.push_back(cell.s[3]);               // Wall
+
+    // 7 features: object type
+    res.push_back(cell.s[0] || cell.s[1]);  // Character or zombie
+    res.push_back(cell.s[2]);               // Bullet
+    res.push_back(cell.s[3]);               // Wall / block
     res.push_back(cell.s[4]);               // Chest
-    res.push_back(cell.s[5] || cell.s[6]);  // Portal
+    res.push_back(cell.s[5] || cell.s[6]);  // Portal in/out
     res.push_back(cell.s[7]);               // Temporary object
-    res.push_back(cell.s[10]);              // Destructible
-    
-    // 8 features: Character information
+    res.push_back(cell.s[10]);              // Temporary-damage (destructible) flag
+
+    // 4 features: character situation (ally / enemy / NPC / zombie)
     std::vector<float> sit = {0, 0, 0, 0};
-    if (cell.s[0]) {  // If character present
+    if (cell.s[0]) {
         int t = cell.human->get_team();
-        if (!t) sit[2] = 1;                      // NPC
+        if (!t) sit[2] = 1;                           // NPC
         else if (t == player.get_team()) sit[0] = 1;  // Ally
-        else sit[1] = 1;                         // Enemy
+        else sit[1] = 1;                              // Enemy
     }
-    if (cell.s[1]) sit[3] = 1;  // Zombie
-    
+    if (cell.s[1]) sit[3] = 1;                        // Zombie
     for (int i = 0; i < 4; ++i)
         res.push_back(sit[i]);
-    
-    // Character stats (normalized)
-    if (cell.s[0]) {
-        res.push_back(cell.human->get_kills());
-        res.push_back(cell.human->backpack.get_blocks());
-        res.push_back(cell.human->backpack.get_portals());
-        res.push_back(cell.human->backpack.get_portal_ind() != -1);
-    } else {
-        for (int i = 0; i < 4; ++i) res.push_back(0);
-    }
-    
+
+    // 4 features: occupant stats (normalized)
+    // kills/20, blocks/20, portals/20, active-portal flag
+
     // ... continues for 32 total channels ...
-    
-    return res;  // Returns feature vector for ONE cell
+
+    return res;  // Feature vector for ONE cell
 }
 ```
-
-### Complete Observation Pipeline
-
-The `obs` vector in `predict()` contains a **31×31 grid** around the player, compressed to **13×13** with **32 feature channels**:
 
 **Feature Channels (32 total):**
 
 ```cpp
-// Channels 0-6: Object types
-[0]  = Character or bullet present
-[1]  = Bullet only
-[2]  = Wall
+// Channels 0-6: Object type
+[0]  = Character or zombie present
+[1]  = Bullet
+[2]  = Wall / block
 [3]  = Chest (item pickup)
 [4]  = Portal (in/out)
 [5]  = Temporary object
-[6]  = Empty
+[6]  = Temporary-damage (destructible) flag
 
-// Channels 7-10: Character info
-[7-10] = Team (ally/enemy/NPC/zombie)
+// Channels 7-10: Character situation
+[7]  = Ally
+[8]  = Enemy
+[9]  = NPC
+[10] = Zombie
 
-// Channels 11-14: Character stats
-[11] = Kill count
-[12] = Blocks available
-[13] = Portals available
+// Channels 11-14: Occupant stats
+[11] = Kill count (normalized)
+[12] = Blocks available (normalized)
+[13] = Portals available (normalized)
 [14] = Portal active
 
-// Channels 15-18: Destructibility & HP
-[15] = Can't pass (human)
-[16] = Can't pass (bullet)
-[17] = Can be destroyed
-[18] = Health points
+// Channels 15-18: Passability, destructibility, HP
+[15] = Passable by humans
+[16] = Passable by bullets
+[17] = Destroyable by shooting
+[18] = Health points (normalized)
 
 // Channels 19-26: Attack properties
-[19] = Is bullet
-[20-23] = Attack direction (up/right/down/left)
-[24] = Attack damage
-[25] = Attack effect
-[26] = Stamina
+[19]    = Is bullet
+[20-23] = Attack direction (one-hot / range-weighted)
+[24]    = Attack damage
+[25]    = Attack effect
+[26]    = Stamina
 
-// Channels 27-29: Item properties
+// Channels 27-29: Consumable item properties
 [27] = Stamina boost
 [28] = Effect boost
 [29] = HP boost
 
-// Channels 30-31: Status effects
-[30] = Total damage dealt
-[31] = Total effect dealt
+// Channels 30-31: Occupant debuffs
+[30] = Accrued damage
+[31] = Accrued effect
 ```
+
+The example plugin also reads the agent's own cell (indices `FIXED_ROW = FIXED_COL = 15`) as a non-spatial status vector and receives its own previous action as a one-hot vector. These are plugin choices, not properties the environment enforces on all agents.
 
 ---
 
@@ -431,7 +442,7 @@ Control behavior in `macros.hpp`:
 
 //#define AUTOMATIC
 
-//#define HIGHLY_OPTIMIZED
+//#define HIGHLY_OPTIMIZED   // disables rendering entirely (headless)
 
 #define SLOWMOTION
 
@@ -457,6 +468,9 @@ std::vector<float> rewards; // Episode rewards
 std::vector<int> actions;   // Action history
 ```
 
+### Example: Behavioral Cloning with FAP (bot-bc-fap)
+
+`bot-bc-fap` is a behavioral-cloning policy trained from human demonstrations (`DATA_GATHERING_MODE` + `DATASET`). See [Research Context](#-research-context) for its architecture and the repair and multi-agent extensions built on top of it.
 
 ---
 
@@ -468,7 +482,7 @@ std::vector<int> actions;   // Action history
 cd ../StrikeForce-server
 g++ -std=c++17 server.cpp -pthread -ltbb -o app_server
 ./app_server
-# in some settings -ltbb is not needed and in windows -lws_32 is required
+# in some settings -ltbb is not needed and on Windows -lws2_32 is required
 ```
 
 **Configuration:**
@@ -480,6 +494,8 @@ Number of players (n): 4
 Number of teams (m): 2
 Team assignments: 1 1 2 2
 ```
+
+The server authenticates each connection against the session password, broadcasts a shared timebase and serial number (so every client derives the same deterministic RNG stream), relays one command byte per alive player per frame, and declares the winner when one team remains (a draw if all players are eliminated). The receive timeout is 500 ms per player.
 
 ### Joining a Match
 
@@ -548,7 +564,7 @@ curl -X POST \
 #### Client Endpoints
 
 ```bash
-# Request latest backup
+# Request a backup
 curl -o backup.zip "http://SERVER_URL/StrikeForce/api/request_backup?bot=my-bot"
 
 # Submit trained backup
@@ -609,7 +625,7 @@ Maps are stored in `StrikeForce-client/map/` as text files. Example from `floor1
 
 ### Changing Map Dimensions
 
-If you modify map size, update `gameplay.hpp`:
+The default world is 3 stacked floors of 30 × 100 cells. If you modify map size, update `gameplay.hpp`:
 
 ```cpp
 // In gameplay.hpp
@@ -626,7 +642,7 @@ namespace Environment::Field {
 1. **Create or change some files**: e.g. `StrikeForce-client/map/floor4.txt`
 2. **Design layout**: Use symbols above, ensure dimensions match
 3. **Update F, N and M constants**: Change 'F', 'N' and 'M' in `gameplay.hpp`
-4. **Recompile**: `g++ -std=c++17 main.cpp -o StrikeForce ...`
+4. **Recompile** with the build command from [Quick Start](#build--run)
 
 ---
 
@@ -634,6 +650,7 @@ namespace Environment::Field {
 
 ```
 StrikeForce/
+├── INSTALLDEP.md                   # Per-OS installation guide
 ├── StrikeForce-client/
 │   ├── main.cpp                    # Entry point
 │   ├── basic.hpp                   # Core utilities
@@ -659,10 +676,19 @@ StrikeForce/
 │   │   │   ├── Agent.hpp
 │   │   │   ├── Custom.hpp
 │   │   │   └── Modules.hpp
-│   │   └── bot-bc-fap/            # BC with an efficient model (our method)
-│   │       ├── Agent.hpp
-│   │       ├── Custom.hpp
-│   │       └── Modules.hpp
+│   │   ├── bot-bc-fap/             # BC with an efficient model (FAP)
+│   │   │   ├── Agent.hpp
+│   │   │   ├── Custom.hpp
+│   │   │   ├── Modules.hpp
+│   │   │   └── No-BPTT-via-FAP/    # Training, repair, and analysis code
+│   │   │       ├── model.cpp       # FAP / behavioral-cloning training
+│   │   │       ├── make-lin.cpp    # Linear-aggregator baseline
+│   │   │       ├── ewc+kd.cpp      # EWC+KD behavioral repair
+│   │   │       ├── compare_models.py  # Paired statistical comparison
+│   │   │       └── PAPER_README.md    # Mathematical argument for FAP
+│   │   └── bot-tinas/              # Multi-agent communication (TINAS)
+│   │       ├── Modules.hpp         # PlayerPolicyNet + CommExtensionNet
+│   │       └── PROPOSAL.md         # Theoretical proposal and guarantees
 │   ├── Items/                      # Item stats
 │   ├── map/                        # Level designs
 │   ├── character/                  # Character configs
@@ -676,23 +702,30 @@ StrikeForce/
 
 ## 📊 Research Context
 
-### Efficient Machine Learning & Behavioral Repair
+### Efficient Machine Learning, Behavioral Repair, and Multi-Agent Communication
 
-The latest operational bot is **`bot-bc-fap`**. Together with its related projects, it is part of an ongoing study on **efficiency and safety in ML**. The two under-preparation papers below describe the architecture and the repair procedure behind this bot.
+The latest operational bot is **`bot-bc-fap`**. Together with its related projects, it is part of an ongoing study on **efficiency, reliability, and cooperation in RL/IL**. Three papers describe the architecture, the repair procedure, and the multi-agent extension built on this bot. All are released as preprints and have not been peer reviewed.
 
 **No Back-Propagation Through Time via Future Action Prediction**  
-Introduces a decoupled imitation-learning architecture for partially observable games. A **Future-Action Predictor (FAP)** backbone is trained only to predict the expert's future actions over a bounded horizon $H$. A separate **Transformer aggregator** then consumes a sliding window of detached latents, local raw observations, and the agent's own action history. Because policy gradients are stopped before the backbone, the method removes **BPTT** from the perception backbone. This gives constant memory $\mathcal{O}(H^2)$ independent of episode length $T$, stable gradients under a pseudo-Markovian assumption, a no-regret aggregation guarantee, and a general bias-variance analysis. This is the efficient training backbone behind `bot-bc-fap`.
+Introduces a decoupled imitation-learning architecture for partially observable games. A **Future-Action Predictor (FAP)** backbone is trained only to predict the expert's future actions over a bounded horizon $H$. A separate **Transformer aggregator** then consumes a sliding window of detached latents, local raw observations, and the agent's own action history. Because policy gradients are stopped before the backbone, the method removes **BPTT** from the perception backbone. This gives memory $\mathcal{O}(H^2)$ independent of episode length $T$, a credit-assignment path of length one under a pseudo-Markovian assumption, a no-regret (Hedge) aggregation guarantee, and a general bias-variance analysis. This is the efficient training backbone behind `bot-bc-fap`.
 
 **Targeted Behavioral Repair with Contaminated Anchors**  
-Studies post-hoc correction of a specific, identified behavioral failure in a converged policy without retraining from scratch. The repair objective combines a corrective loss on a small $D_{\mathrm{fix}}$ with **EWC** parameter-space preservation and **KD** output-space preservation on an anchor set $D_{\mathrm{anc}}$. The paper formalizes the **contaminated-anchor** setting—where $D_{\mathrm{anc}}$ may itself contain the failure behavior—and analyzes the local multi-step repair dynamics, showing a curvature-weighted repair equilibrium. This is the efficient repair procedure implemented in the `ewc-kd.cpp` path. Here “EWC+KD” is the method; the repository path is spelled `ewc-kd.cpp`.
+Studies post-hoc correction of a specific, identified behavioral failure in a converged policy without retraining from scratch. The repair objective combines a corrective loss on a small $D_{\mathrm{fix}}$ with **EWC** parameter-space preservation and **KD** output-space preservation on an anchor set $D_{\mathrm{anc}}$. The paper formalizes the **contaminated-anchor** setting—where $D_{\mathrm{anc}}$ may itself contain the failure behavior—and analyzes the local multi-step repair dynamics, showing a curvature-weighted repair equilibrium. This is the repair procedure implemented in `ewc+kd.cpp`. Here "EWC+KD" is the method name; the file in the repository is spelled `ewc+kd.cpp`.
+
+**TINAS: Transformer Interaction among N Agents with Shared Parameters** *(B.Sc. final thesis; in progress)*  
+Studies how agents with shared parameters can learn to **communicate** in multi-agent RL. Standard PPO treats each agent's loss as local, and differentiating messages through a full rollout (as in DIAL) requires an $\mathcal{O}(T)$-deep graph. TINAS instead trains messages by **future-gradient injection**: the sender's message loss at time $t$ is built from the receiver's loss at time $t+1$, differentiated with respect to the sender's positional encoding. Because the token construction is linear in both the raw message and the positional encoding, this gradient equals the true message-side gradient, so no re-attachment of detached messages is needed. A **two-pass backward algorithm** (a no-grad forward pass that records detached messages, then a backward pass that reconstructs each step) achieves this at $\mathcal{O}(T)$ cost with no buffer replay. The paper shows that the recurrence computes the detached-BPTT gradient, differs from the exact DIAL gradient by a bounded straight-through-estimator (STE) bias, and converges at rate $\mathcal{O}(1/\sqrt{K})$ to a neighborhood of a stationary point; per-step graph memory is reduced by a factor of $\Omega(L)$ in the long-rollout regime, where $L$ is the transformer depth. Credit-assignment horizon and graph-memory depth are thereby decoupled. The implementation sits on top of a **frozen** `bot-bc-fap` backbone (`PlayerPolicyNet`) and trains only the communication extension (`CommExtensionNet`). The theory is complete; the empirical evaluation (against a no-communication baseline and DIAL, with paired episodes and FDR-corrected metrics) is planned and **not yet reported**.
 
 **Repository links:**
 - `bots/bot-bc-fap/No-BPTT-via-FAP/model.cpp` — elementary FAP / behavioral-cloning implementation (related to Paper 1)
-- `bots/bot-bc-fap/No-BPTT-via-FAP/ewc-kd.cpp` — EWC+KD behavioral repair (related to Paper 2)
+- `bots/bot-bc-fap/No-BPTT-via-FAP/make-lin.cpp` — linear-aggregator baseline used in the Paper 1 comparison
+- `bots/bot-bc-fap/No-BPTT-via-FAP/ewc+kd.cpp` — EWC+KD behavioral repair (related to Paper 2)
+- `bots/bot-bc-fap/No-BPTT-via-FAP/compare_models.py` — paired statistical comparison used in Papers 1 and 2
+- `bots/bot-tinas/Modules.hpp` — `PlayerPolicyNet` and `CommExtensionNet` for inter-agent communication (related to Paper 3)
+- `bots/bot-tinas/PROPOSAL.md` — theoretical proposal for TINAS (lemmas, contractivity, STE bias, convergence)
 
 **Artifacts, checkpoints, and datasets:**
 
-Pre-trained checkpoints, training logs, demonstration datasets, and evaluation outputs for both papers are publicly available:
+Pre-trained checkpoints, training logs, demonstration datasets, and evaluation outputs are publicly available:
 
 - 📦 [StrikeForce Research Artifacts (Google Drive)](https://drive.google.com/drive/folders/1S2dE6DfzBU09ILpeJJ8UvtTGE0gAU-x1?usp=sharing)
 
@@ -700,6 +733,7 @@ This folder contains the shared material for:
 
 - **No Back-Propagation Through Time via Future Action Prediction** — FAP backbone checkpoints, Transformer-aggregator checkpoints, linear-aggregator baseline checkpoints, and the corresponding demonstration episodes used for evaluation.
 - **Targeted Behavioral Repair with Contaminated Anchors** — pre-repair ($\theta_0$), naive fine-tuning ($\theta_{\mathrm{FT}}$), and EWC+KD repair ($\theta^{*}$) checkpoints, anchor and corrective datasets, and raw-logit failure-rate logs.
+- **TINAS** — model checkpoints for the communication extension, as listed in the paper's implementation section.
 
 If you use any of these artifacts in your work, please cite the corresponding paper (see the BibTeX entries below).
 
@@ -727,8 +761,36 @@ If you use any of these artifacts in your work, please cite the corresponding pa
 }
 ```
 
+**TINAS: Transformer Interaction among N Agents with Shared Parameters:**
+```bibtex
+@misc{fouladi2026tinas,
+    title           = {{TINAS}: Transformer Interaction among {N} Agents with Shared Parameters},
+    author          = {Fouladi, Kasra},
+    year            = {2026},
+    doi             = {10.13140/RG.2.2.24504.71689},
+    howpublished    = {ResearchGate},
+    url             = {https://doi.org/10.13140/RG.2.2.24504.71689},
+    note            = {B.Sc. final thesis; technical report, not peer reviewed}
+}
+```
 
-**Earlier work on GAIL with crowdsourced training is still available in 'bots/bot-1' and 'bots/bot-1.1'. There is also an elementry version of `bots/bot-bc-fap` in `bots/bot-bc`.**
+The research code for the three papers is also mirrored at [kasrafouladi/StrikeForce-No-BPTT-via-FAP](https://github.com/kasrafouladi/StrikeForce-No-BPTT-via-FAP).
+
+**Earlier work on GAIL with crowdsourced training is still available in `bots/bot-1` and `bots/bot-1.1`. There is also an elementary version of `bots/bot-bc-fap` in `bots/bot-bc`.**
+
+---
+
+## 🏆 StrikeForce Competition
+
+StrikeForce also hosts a public, research-grade **multi-agent battle royale**. Agents built by different teams enter the same arena under partial observation and play each other directly, so opponent behavior is part of the problem. The last agent standing wins.
+
+- **Format:** Registration → Submission & verification → Group stage → Semifinals → Final
+- **Compute:** CPU-only, run locally on each team's own laptop over an isolated competition network
+- **Fairness:** every submission is reviewed and integration-tested against the official competition build before the event; verified submissions are hash-locked; every match is logged frame-by-frame and fully replayable
+- **Interface:** teams implement the standard agent plugin (`predict`, `update`, `is_manual`)
+- **Date:** to be announced
+
+Details, rules, and updates: [kasrafouladi.github.io/competition.html](https://kasrafouladi.github.io/competition.html) and the [Telegram channel](https://t.me/StrikeForce21).
 
 ---
 
@@ -736,16 +798,17 @@ If you use any of these artifacts in your work, please cite the corresponding pa
 
 ### Dependencies
 
-- **SFML 2.5+**: Graphics and window management
-- **LibTorch 1.x**: PyTorch C++ API for neural networks
+- **SFML 3.x**: Graphics and window management (SFML 2.x is not supported)
+- **LibTorch 2.0.0** (recommended): PyTorch C++ API for neural networks
 - **C++17**: Modern C++ features
+- **curl** and **7z**: used by the checkpoint backup subsystem
 - **Python 3.8+**: For API server (optional)
 
 ### Performance Notes
 
-- **Frame Rate**: 100 FPS (configurable in `GraphicPrinter.hpp`)
-- **Action Delay**: 40ms between decisions (see `lim` in `Custom.hpp`)
-- **Map Size**: 3×100×30 (floors × width × height)
+- **Rendering:** non-headless builds pace each frame to a fixed 40 ms budget; absolute throughput is therefore not a meaningful metric. Defining `HIGHLY_OPTIMIZED` disables rendering entirely.
+- **Footprint:** full client with rendering peaks at about 110 MB resident and about 11% of one i7-8550U core (agent plugin excluded).
+- **Map Size:** 3 floors × 30 × 100 cells
 
 ### Memory Management
 
@@ -766,12 +829,14 @@ Environment::Random::_srand(timestamp, serial_number);
 int random_value = Environment::Random::_rand();
 ```
 
+Matches can also be logged frame-by-frame to `.sf` sample files and replayed, which re-seeds the RNG from the values stored at the head of the file.
+
 ---
 
 ## 🎉 Why StrikeForce?
 
 ### For AI Researchers
-- **Rich observation space** (32 channels × 13×13 grid)
+- **Rich observation space** (32 channels × 31×31 egocentric crop)
 - **Complex action space** with strategic depth
 - **Partial observability** and fog of war
 - **Multi-agent competition** out of the box
@@ -781,7 +846,7 @@ int random_value = Environment::Random::_rand();
 - **Learn by doing**: See RL concepts in action
 - **Gradual difficulty**: Start with Solo, progress to multiplayer
 - **Visual feedback**: Watch your agent learn in real-time
-- **Compare approaches**: bot-0 vs bot-1 vs your own
+- **Compare approaches**: bot-0 vs bot-1 vs bot-bc-fap vs your own
 
 ### For Gamers
 - **Actually fun to play!** Solid shooter mechanics
@@ -797,7 +862,7 @@ If you use StrikeForce in your research, please cite:
 
 ```bibtex
 @misc{fouladi2026strikeforce,
-  title        = {StrikeForce: A 2D Partially Observable Battle-Arena 
+  title        = {StrikeForce: A 2D Partially Observable Battle-Arena
                   Testbed for Imitation Learning and Multi-Agent Research},
   author       = {Fouladi, Kasra},
   year         = {2026},

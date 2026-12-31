@@ -160,7 +160,7 @@ namespace Environment::Field{
 			for(int i = 0; i < 31; ++i)
 				for(int j = 0; j < 31; ++j)
 					if (5.0 < ch[k][i * 31 + j])
-						obs.push_back(10 - (10.0 / (beta * (ch[k][i * 31 + j] - 5) + 2)));
+						obs.push_back(10 - 10 * std::exp(beta * (1 - ch[k][i * 31 + j] / 5.0)));
 					else
 						obs.push_back(ch[k][i * 31 + j]);
 

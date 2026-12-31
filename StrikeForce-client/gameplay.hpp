@@ -1194,7 +1194,9 @@ namespace Environment::Field{
 						if(printThread.joinable())
 							printThread.join();
 						printer.print("Time's up\nYou Lost :(\npress space button to continue\n");
+						#if !defined(AUTOMATIC)
 						while(getch() != ' ');
+						#endif
 						return true;
 					}
 					else{
@@ -1217,7 +1219,9 @@ namespace Environment::Field{
 							if(hum[ind].get_level_timer() == level)
 								hum[ind].level_timer_up();
 						}
+						#if !defined(AUTOMATIC)
 						while(getch() != ' ');
+						#endif
 						return true;
 					}
 				}
